@@ -1,0 +1,8 @@
+BOARD 2X10;10
+
+out "Curcit output test"
+flt voltage_R1_1 = 4.0
+flt voltage_R1_2 = 4.0
+out f"R1 양단에 걸리는 전압 : {voltage_R1_1} = {voltage_R1_2}"
+out f"전압: {voltage_R1_1:.2f} V"
+out f"괄호 {{ }}와 표시값 {voltage_R1_1}"

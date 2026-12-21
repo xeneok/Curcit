@@ -1,1 +1,8 @@
 BOARD 2X10;10
+
+dcv VCC1X1 GND1X1 12[V] :: battery
+res H1X1;3 H1X2;3 1[kOhm] :: R1
+res H1X2;4 H1X3;4 2[kOhm] :: R2
+cnt VCC1x2 H1X1;1
+cnt H1X3;1 GND1x2 :: return_wire
+dcc H2X1;1 H2X2;1 20[mA] :: I1

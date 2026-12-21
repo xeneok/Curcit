@@ -1,0 +1,26 @@
+BOARD 2X10;10
+
+dcv VCC1X1 GND1X1 12[V] :: battery
+res H1X1;3 H1X2;3 1[kOhm] :: R1
+res H1X2;4 H1X3;4 2[kOhm] :: R2
+cnt VCC1X2 H1X1;1 :: supply_wire
+cnt H1X3;1 GND1X2 :: return_wire
+
+dcc H2X1;1 H2X2;1 20[mA] :: I1
+res H2X1;2 H2X2;2 100[Ohm] :: R3
+
+flt voltage_R1_1 = vol R1
+flt voltage_R1_2 = vol H1X1;3 H1X2;3
+flt reverse = vol H1X2;3 H1X1;3
+flt current_R1 = cur R1
+flt current_reverse = cur H1X2;3 H1X1;3
+flt current_wire = cur supply_wire
+flt voltage_R3 = vol R3
+flt current_R3 = cur R3
+
+out f"R1 양단에 걸리는 전압 : {voltage_R1_1} = {voltage_R1_2} V"
+out f"R1 역방향 전압 : {reverse} V"
+out f"R1 전류 : {current_R1:.3f} A"
+out f"R1 역방향 전류 : {current_reverse:.3f} A"
+out f"점퍼선 전류 : {current_wire:.3f} A"
+out f"전류원 병렬 저항 : {voltage_R3:.2f} V, {current_R3:.3f} A"

@@ -2,8 +2,9 @@ import re
 from dataclasses import dataclass
 from .errors import CurcitSyntaxError
 
-
-@dataclass
+# Curcit is line-oriented: each whitespace-delimited field is a token.
+# Addresses and quantities are kept intact for domain-specific validation.
+@dataclass(frozen=True)
 class Token:
     type: str
     value: str
@@ -12,43 +13,22 @@ class Token:
 
 
 class Lexer:
-    TOKEN_PATTERN = re.compile(
-        r"(?P<BOARD>BOARD\b)"
-        r"|(?P<INTEGER>[0-9]+)"
-        r"|(?P<X>X)"
-        r"|(?P<SEMICOLON>;)"
-        r"|(?P<WHITESPACE>[ \t]+)"
-        r"|(?P<INVALID>.)"
-    )
-
     def tokenize(self, source: str) -> list[Token]:
         tokens = []
-
-        for line_number, line in enumerate(source.splitlines(), 1):
-            for match in self.TOKEN_PATTERN.finditer(line):
-                token_type = match.lastgroup
+        for number, line in enumerate(source.splitlines(), 1):
+            output = re.match(r"[ \t]*(out)(?=[ \t]|$)", line)
+            if output:
+                tokens.append(Token("FIELD", "out", number, output.start(1) + 1))
+                remainder = line[output.end():].strip()
+                if remainder:
+                    column = output.end() + len(line[output.end():]) - len(line[output.end():].lstrip()) + 1
+                    tokens.append(Token("STRING", remainder, number, column))
+                tokens.append(Token("NEWLINE", "", number, len(line) + 1))
+                continue
+            for match in re.finditer(r"\S+", line):
                 value = match.group()
-
-                if token_type == "WHITESPACE":
-                    continue
-
-                if token_type == "INVALID":
-                    raise CurcitSyntaxError(
-                        f"Unexpected character: {value}",
-                        line_number
-                    )
-
-                tokens.append(Token(
-                    type=token_type,
-                    value=value,
-                    line=line_number,
-                    column=match.start() + 1
-                ))
-
-            tokens.append(Token(
-                "NEWLINE", "", line_number, len(line) + 1
-            ))
-
-        tokens.append(Token("EOF", "", 0, 0))
-
+                kind = "NAME_MARKER" if value == "::" else "FIELD"
+                tokens.append(Token(kind, value, number, match.start() + 1))
+            tokens.append(Token("NEWLINE", "", number, len(line) + 1))
+        tokens.append(Token("EOF", "", max(1, len(source.splitlines()) + 1), 1))
         return tokens

@@ -1,80 +1,86 @@
-from .hole import Hole, HoleType
-from .errors import BoardError, HoleError
+import re
+from .hole import Hole, HoleType, normalize_address
+from .errors import BoardError, HoleError, ComponentError
+from .node import UnionFind
+from .component import Component
+from .quantity import Quantity
+
+MAX_HOLES = 1_000_000
+NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+COMPONENT_UNITS = {"cnt": None, "res": "Ohm", "dcv": "V", "dcc": "A"}
 
 
 class Board:
     def __init__(self, blocks: int, rows: int, columns: int):
-
-        if min(blocks, rows, columns) <= 0:
-            raise BoardError(
-                "Board dimensions must be positive integers."
-            )
-
-        self.blocks = blocks
-        self.rows = rows
-        self.columns = columns
-
+        if any(type(v) is not int or v <= 0 for v in (blocks, rows, columns)):
+            raise BoardError("Board dimensions must be positive integers.")
+        if blocks * rows * (columns + 2) > MAX_HOLES:
+            raise BoardError(f"Board exceeds the {MAX_HOLES:,} hole limit.")
+        self.blocks, self.rows, self.columns = blocks, rows, columns
         self.holes: dict[str, Hole] = {}
-
+        self.components: list[Component] = []
+        self.named_components: dict[str, Component] = {}
+        self._nodes = UnionFind(self.initial_node_count)
         self._generate()
 
     def _generate(self):
         for n in range(1, self.blocks + 1):
-
             base = (n - 1) * (self.rows + 2)
-
             for r in range(1, self.rows + 1):
-
-                # 일반 단자
                 for c in range(1, self.columns + 1):
-
-                    hole = Hole(
-                        block=n,
-                        row=r,
-                        column=c,
-                        hole_type=HoleType.TERMINAL,
-                        node_id=base + r - 1
-                    )
-
+                    hole = Hole(n, r, c, HoleType.TERMINAL, base + r - 1)
+                    self.holes[hole.address] = hole
+                for kind, offset in ((HoleType.VCC, 0), (HoleType.GND, 1)):
+                    hole = Hole(n, r, None, kind, base + self.rows + offset)
                     self.holes[hole.address] = hole
 
-                # VCC 레일
-                vcc = Hole(
-                    block=n,
-                    row=r,
-                    column=None,
-                    hole_type=HoleType.VCC,
-                    node_id=base + self.rows
-                )
-
-                # GND 레일
-                gnd = Hole(
-                    block=n,
-                    row=r,
-                    column=None,
-                    hole_type=HoleType.GND,
-                    node_id=base + self.rows + 1
-                )
-
-                self.holes[vcc.address] = vcc
-                self.holes[gnd.address] = gnd
-
     def get_hole(self, address: str) -> Hole:
+        address = normalize_address(address)
         if address not in self.holes:
             raise HoleError(f"Unknown hole: {address}")
-
         return self.holes[address]
 
-    def is_connected(self, address1: str, address2: str) -> bool:
-        h1 = self.get_hole(address1)
-        h2 = self.get_hole(address2)
+    def node_id(self, address: str) -> int:
+        return self._nodes.find(self.get_hole(address).node_id)
 
-        return h1.node_id == h2.node_id
+    def is_connected(self, address1: str, address2: str) -> bool:
+        return self.node_id(address1) == self.node_id(address2)
+
+    def add_component(self, kind: str, address1: str, address2: str,
+                      quantity: Quantity | None = None, name: str | None = None):
+        if kind not in COMPONENT_UNITS:
+            raise ComponentError(f"Unknown component: {kind}")
+        h1, h2 = self.get_hole(address1), self.get_hole(address2)
+        if name is not None:
+            if not NAME.fullmatch(name):
+                raise ComponentError(f"Invalid component name: {name}")
+            if name in self.named_components:
+                raise ComponentError(f"Duplicate component name: {name}")
+        expected = COMPONENT_UNITS[kind]
+        if expected is None:
+            if quantity is not None:
+                raise ComponentError("cnt does not accept a quantity.")
+        elif quantity is None or quantity.unit != expected:
+            raise ComponentError(f"{kind} requires a quantity in {expected}.")
+        if kind == "res" and quantity.value <= 0:
+            raise ComponentError("Resistance must be positive. Use cnt for an ideal wire.")
+        # Validate before changing any board state.
+        component = Component(len(self.components) + 1, kind, h1, h2, quantity, name)
+        if kind == "cnt":
+            self._nodes.union(h1.node_id, h2.node_id)
+        self.components.append(component)
+        if name is not None:
+            self.named_components[name] = component
+        return component
 
     @property
     def hole_count(self):
         return len(self.holes)
 
     @property
-    def node_count(self):
+    def initial_node_count(self):
         return self.blocks * (self.rows + 2)
+
+    @property
+    def node_count(self):
+        return self._nodes.count

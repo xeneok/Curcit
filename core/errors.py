@@ -5,12 +5,8 @@ class CurcitError(Exception):
         super().__init__(message)
 
     def __str__(self):
-        name = type(self).__name__
-
-        if self.line is not None:
-            return f"{name} (Line {self.line}): {self.message}"
-
-        return f"{name}: {self.message}"
+        location = f" (Line {self.line})" if self.line is not None else ""
+        return f"{type(self).__name__}{location}: {self.message}"
 
 
 class CurcitSyntaxError(CurcitError):
@@ -22,4 +18,24 @@ class BoardError(CurcitError):
 
 
 class HoleError(CurcitError):
+    pass
+
+
+class QuantityError(CurcitError):
+    pass
+
+
+class ComponentError(CurcitError):
+    pass
+
+
+class VariableError(CurcitError):
+    pass
+
+
+class OutputError(CurcitError):
+    pass
+
+
+class SimulationError(CurcitError):
     pass
