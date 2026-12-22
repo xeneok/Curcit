@@ -21,9 +21,14 @@ BOARD declaration. Fields are whitespace-separated.
 | Function | Arguments | Meaning |
 | --- | --- | --- |
 | cnt | address1 address2 | ideal jumper wire; merge nodes |
+| dio | address1 address2 drop[V] resistance[Ohm] | diode (+, −) |
+| ind | address1 address2 value[H] | inductor |
+| cap | address1 address2 value[F] | capacitor |
 | res | address1 address2 value[Ohm] | resistor |
 | dcv | positive negative value[V] | DC voltage source, V1 - V2 = value |
 | dcc | output input value[A] | DC current source, internal direction 2 to 1 |
+| aln | name = integer | signed decimal integer |
+| bln | name = true / false | boolean variable |
 | flt | name = number / query | finite floating-point variable |
 | vol | component name or address1 address2 | voltage measurement in V |
 | cur | component name or address1 address2 | current measurement in A |
@@ -33,9 +38,35 @@ For each component, the first terminal is the positive reference and the
 second the negative reference. Only cnt merges nodes. A name may be
 appended as a separate suffix `:: name`, and may be omitted.
 
-Quantities: numeric value followed by a bracketed unit. Supported units
-are Ohm, V, A and prefixes T, G, M, k, m, u, n, p, f. Prefix and unit
+Quantities: numeric value with an optional bracketed unit.
+Bare numbers use Ohm for res, V for dcv, F for cap, H for ind and A for dcc. The two dio
+values default independently to V and Ohm, respectively. Supported units
+are Ohm, V, A, F, H and prefixes T, G, M, k, m, u, n, p, f. Prefix and unit
 case matters. Values are converted to unprefixed SI units internally.
+
+### Inductor
+
+`ind H1X1;1 H1X2;1 10[mH] :: L1` requires positive inductance.
+At DC steady state an ideal inductor has zero voltage. The solver keeps
+its branch current as an unknown. Parallel ideal inductors can have
+indeterminate individual currents, in which case cur by name raises
+a simulation error.
+
+### Capacitor
+
+`cap H1X1;1 H1X2;1 100[uF] :: C1` requires positive capacitance.
+At DC steady state the capacitor is an open circuit. Its current is
+zero and its voltage is measurable only when the surrounding circuit
+determines the potential difference. Initial charge is unspecified.
+
+### Diode
+
+`dio H1X2;2 H1X3;2 0.7[V] 10[Ohm] :: D1` places the anode at the
+first hole and the cathode at the second. For a nonnegative forward
+drop Vf and strictly positive internal resistance R, the current from
+anode to cathode is `max(0, (V1 - V2 - Vf) / R)`. Reverse current is zero.
+The solver iterates conducting states and reports a simulation error
+if they fail to converge. A blocked diode can leave nodes floating.
 
 ## Provisional implementation choices
 
@@ -73,8 +104,11 @@ out f"{voltage_R1_1:.2f} V"
   Arbitrary expressions, indexing, attribute access, function calls and
   nested format fields are not supported or evaluated. Width and precision
   are limited to 1000.
-- `flt name = number` declares a finite floating-point value. Variable
-  names use the same identifier pattern as component names, but are kept
+- `flt name = number` declares a finite floating-point value.
+- `aln count = -3` accepts decimal digits with an optional sign.
+- `bln enabled = true` accepts `true`, `false`, `True` or `False`.
+  Default f-string output is `True` or `False`.
+- All variable names use the same identifier pattern as component names, but are kept
   in a separate, case-sensitive namespace. Re-declaration is rejected.
   The assignment operator is whitespace-delimited.
 - When a program includes out, the CLI prints only the user output by
@@ -116,7 +150,7 @@ argument is internal; the literal None is not part of the syntax.
 ### Implementation and limits
 
 The solver uses modified nodal analysis (MNA), with conductance stamps
-for resistors and extra branch-current unknowns for voltage sources.
+for resistors and extra branch-current unknowns for voltage sources and inductors.
 Jumper wires merge nodes before the equation system is built. The
 system is reduced by exact rational Gaussian elimination, using the
 decimal representation of each previously stored SI float as the
@@ -136,6 +170,6 @@ Measurements capture the circuit state at that instruction; the
 solver cache is invalidated by each subsequent component insertion.
 
 The current implementation uses a limit of 256 MNA unknowns per island
-to bound computation. It supports ideal linear DC circuits only.
-Capacitors, inductors, nonlinear devices, AC, transients, physical hole
+to bound computation. It supports piecewise-linear DC circuits.
+Other nonlinear devices, AC, transients, physical hole
 occupancy and automatic electrical safety checks are outside this version.

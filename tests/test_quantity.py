@@ -6,7 +6,7 @@ from core.errors import QuantityError
 class QuantityTests(unittest.TestCase):
     def test_prefixes(self):
         for prefix, factor in PREFIXES.items():
-            for unit in ("Ohm", "V", "A"):
+            for unit in ("Ohm", "V", "A", "F", "H"):
                 with self.subTest(prefix=prefix, unit=unit):
                     self.assertEqual(Quantity.parse(f"2[{prefix}{unit}]", unit).value, 2 * factor)
 
@@ -16,6 +16,12 @@ class QuantityTests(unittest.TestCase):
         self.assertEqual(Quantity.parse("-12[V]").value, -12)
         self.assertEqual(Quantity.parse("1e3[Ohm]").value, 1000)
         self.assertEqual(Quantity.parse("0[V]").value, 0)
+
+    def test_default_units(self):
+        for unit in ("Ohm", "V", "A", "F", "H"):
+            self.assertEqual(Quantity.parse("-2e-3", unit), Quantity(-0.002, unit, "-2e-3"))
+        with self.assertRaises(QuantityError):
+            Quantity.parse("5")
 
     def test_invalid(self):
         for text in ("5V", "5[v]", "5[Ohms]", "5[KOhm]", "5[kkOhm]",

@@ -24,6 +24,7 @@ class Instruction:
     quantity: Quantity | None
     name: str | None
     line: int
+    internal_resistance: Quantity | None = None
 
 
 @dataclass(frozen=True)
@@ -40,9 +41,9 @@ class MeasurementQuery:
 
 
 @dataclass(frozen=True)
-class FloatInstruction:
+class VariableInstruction:
     name: str
-    value: float | MeasurementQuery
+    value: float | int | bool | MeasurementQuery
     line: int
 
 
@@ -52,7 +53,7 @@ NUMERIC = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?
 @dataclass(frozen=True)
 class Program:
     board: BoardDeclaration
-    instructions: tuple[Instruction | OutputInstruction | FloatInstruction, ...]
+    instructions: tuple[Instruction | OutputInstruction | VariableInstruction, ...]
 
 
 class Parser:
@@ -95,6 +96,8 @@ class Parser:
         line = fields[0].line
         values = [t.value for t in fields]
         function = values[0]
+        if function in ("flt", "aln", "bln"):
+            return self.parse_variable(function, values[1:], line)
         if not re.fullmatch(r"[a-z]{3}", function):
             raise CurcitSyntaxError("Function must be exactly three lowercase letters.", line)
         if function == "out":
@@ -105,8 +108,6 @@ class Parser:
             except CurcitError as error:
                 error.line = line
                 raise
-        if function == "flt":
-            return self.parse_float(values[1:], line)
         if function not in COMPONENT_UNITS:
             raise CurcitSyntaxError(f"Unknown function: {function}", line)
         arguments = values[1:]
@@ -118,37 +119,50 @@ class Parser:
             name = arguments[-1]
             arguments = arguments[:marker]
         unit = COMPONENT_UNITS[function]
-        expected = 2 if unit is None else 3
+        expected = 4 if function == "dio" else (2 if unit is None else 3)
         if len(arguments) != expected:
             raise CurcitSyntaxError(f"{function} expects {expected} argument(s) before ::.", line)
         try:
             a1, a2 = map(normalize_address, arguments[:2])
             quantity = Quantity.parse(arguments[2], unit) if unit else None
+            resistance = Quantity.parse(arguments[3], "Ohm") if function == "dio" else None
         except CurcitError as error:
             error.line = line
             raise
-        return Instruction(function, a1, a2, quantity, name, line)
+        return Instruction(function, a1, a2, quantity, name, line, resistance)
 
-    def parse_float(self, arguments, line):
+    def parse_variable(self, kind, arguments, line):
         if len(arguments) < 3 or not NAME.fullmatch(arguments[0]) or arguments[1] != "=":
-            raise CurcitSyntaxError("Expected flt name = value.", line)
+            raise CurcitSyntaxError(f"Expected {kind} name = value.", line)
         name, _, *rhs = arguments
+        if kind == "aln":
+            if len(rhs) != 1 or not re.fullmatch(r"[+-]?[0-9]+", rhs[0]):
+                raise CurcitSyntaxError("Expected a decimal integer.", line)
+            try:
+                value = int(rhs[0])
+            except ValueError:
+                raise CurcitSyntaxError("Integer literal too long.", line) from None
+            return VariableInstruction(name, value, line)
+        if kind == "bln":
+            if len(rhs) != 1 or rhs[0] not in ("true", "false", "True", "False"):
+                raise CurcitSyntaxError("Expected true or false.", line)
+            return VariableInstruction(name, rhs[0].lower() == "true", line)
         if len(rhs) == 1 and NUMERIC.fullmatch(rhs[0]):
             value = float(rhs[0])
             if not math.isfinite(value) or (value == 0 and any(
                     c in "123456789" for c in re.split("[eE]", rhs[0])[0])):
                 raise CurcitSyntaxError("Float value out of range.", line)
-            return FloatInstruction(name, value, line)
+            return VariableInstruction(name, value, line)
         if rhs[0] in ("vol", "cur"):
             function = rhs[0]
             if len(rhs) == 2 and NAME.fullmatch(rhs[1]):
-                return FloatInstruction(name, MeasurementQuery(function, rhs[1], None), line)
+                return VariableInstruction(name, MeasurementQuery(function, rhs[1], None), line)
             if len(rhs) == 3:
                 try:
                     addresses = tuple(map(normalize_address, rhs[1:]))
                 except CurcitError as error:
                     error.line = line
                     raise
-                return FloatInstruction(name, MeasurementQuery(function, None, addresses), line)
+                return VariableInstruction(name, MeasurementQuery(function, None, addresses), line)
             raise CurcitSyntaxError(f"Expected {function} name or {function} address1 address2.", line)
         raise CurcitSyntaxError("Expected a number, vol query or cur query after =.", line)

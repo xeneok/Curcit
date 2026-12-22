@@ -11,6 +11,7 @@ class Component:
     terminal2: Hole
     quantity: Quantity | None = None
     name: str | None = None
+    internal_resistance: Quantity | None = None
 
     @property
     def label(self):

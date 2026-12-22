@@ -7,8 +7,8 @@ PREFIXES = {
     "T": 1e12, "G": 1e9, "M": 1e6, "k": 1e3, "": 1.0,
     "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15,
 }
-UNITS = ("Ohm", "V", "A")
-PATTERN = re.compile(r"([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)\[([A-Za-z]+)\]")
+UNITS = ("Ohm", "V", "A", "F", "H")
+PATTERN = re.compile(r"([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)(?:\[([A-Za-z]+)\])?")
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,10 @@ class Quantity:
         if not match:
             raise QuantityError(f"Invalid quantity: {text}. Use value[unit].")
         magnitude, symbol = match.groups()
+        if symbol is None:
+            if expected_unit is None:
+                raise QuantityError(f"Missing unit for {text}.")
+            symbol = expected_unit
         for unit in UNITS:
             if symbol.endswith(unit):
                 prefix = symbol[:-len(unit)]

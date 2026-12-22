@@ -1,0 +1,7 @@
+BOARD 1X3;3
+dcv H1X1;1 H1X3;1 5[V] :: supply
+res H1X1;2 H1X2;1 420[Ohm] :: R1
+dio H1X2;2 H1X3;2 0.7[V] 10[Ohm] :: D1
+flt v = vol D1
+flt i = cur D1
+out f"D1: {v} V, {i} A"

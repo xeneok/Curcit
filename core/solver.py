@@ -1,4 +1,4 @@
-"""Ideal linear DC circuit solver (modified nodal analysis).
+"""Piecewise-linear DC circuit solver (modified nodal analysis).
 
 Wires are already collapsed by Board. Each connected circuit gets an
 arbitrary reference node; only reference-independent measurements are
@@ -75,7 +75,7 @@ class LinearSolution:
                 )
         self.rows = rows
 
-    def evaluate(self, coefficients: dict[int, Fraction]) -> Fraction:
+    def evaluate(self, coefficients: dict[int, Fraction], *, trial=False) -> Fraction:
         # Reduce a linear functional by pivot equations. A residual free
         # variable means this particular measurement is not unique.
         remaining = dict(coefficients)
@@ -89,7 +89,9 @@ class LinearSolution:
                     result += factor * value
                 elif j != col:
                     _add(remaining, j, -factor * value)
-        if remaining:
+        # A trial operating point sets free variables to zero. Never use
+        # that arbitrary reference for a reported measurement.
+        if remaining and not trial:
             raise SimulationError("Measurement is indeterminate in this ideal DC circuit.")
         return result
 
@@ -105,12 +107,44 @@ class Island:
     def __init__(self, nodes: set[int], branches: list[Branch]):
         self.reference = min(nodes)
         self.node_index = {node: i for i, node in enumerate(sorted(nodes - {self.reference}))}
-        voltage_branches = [b for b in branches if b.part.kind == "dcv"]
+        voltage_branches = [b for b in branches if b.part.kind in ("dcv", "ind")]
         start = len(self.node_index)
         self.source_index = {b.part.id: start + i for i, b in enumerate(voltage_branches)}
         size = start + len(voltage_branches)
         if size > MAX_UNKNOWNS:
             raise SimulationError(f"DC island exceeds {MAX_UNKNOWNS} MNA unknowns.")
+        diodes = [b for b in branches if b.part.kind == "dio"]
+        # Start conducting so a current source can establish a return path.
+        self.conducting = {b.part.id for b in diodes}
+        seen = set()
+        for _ in range(2 * len(diodes) + 2):
+            state = frozenset(self.conducting)
+            if state in seen:
+                break
+            seen.add(state)
+            self.solution = self._solve(branches, size)
+            excess = {b.part.id: self.voltage(b.first, b.second, trial=True) - _number(b.part)
+                      for b in diodes}
+            active = {key for key, value in excess.items() if value > 0}
+            # Keep zero-current ties during iteration to avoid moving a
+            # floating node back and forth across the threshold.
+            ties = {key for key in self.conducting if excess[key] == 0}
+            if active | ties == self.conducting:
+                if ties:
+                    self.conducting = active
+                    self.solution = self._solve(branches, size)
+                return
+            # Switch one branch at a time. Opening all reverse-biased
+            # trial branches can disconnect a current source prematurely.
+            opening = self.conducting - active - ties
+            if opening:
+                worst = min(opening, key=lambda key: (excess[key], key))
+                self.conducting.remove(worst)
+            else:
+                self.conducting.add(max(active - self.conducting, key=excess.get))
+        raise SimulationError("Diode operating point did not converge.")
+
+    def _solve(self, branches, size):
         rows = [{} for _ in range(size)]
 
         def stamp(i, j, value):
@@ -121,8 +155,16 @@ class Island:
             p = branch.part
             a, b = self.node_index.get(branch.first), self.node_index.get(branch.second)
             value = _number(p)
-            if p.kind == "res":
-                g = ONE / value
+            if p.kind in ("res", "dio"):
+                if p.kind == "dio":
+                    if p.id not in self.conducting:
+                        continue
+                    # I = g * (Va - Vb - Vf)
+                    g = ONE / Fraction(str(p.internal_resistance.value))
+                    stamp(a, size, g * value)
+                    stamp(b, size, -g * value)
+                else:
+                    g = ONE / value
                 stamp(a, a, g)
                 stamp(b, b, g)
                 stamp(a, b, -g)
@@ -131,26 +173,35 @@ class Island:
                 # Positive specified current enters terminal 1 from terminal 2.
                 stamp(a, size, value)
                 stamp(b, size, -value)
-            elif p.kind == "dcv":
+            elif p.kind in ("dcv", "ind"):
                 k = self.source_index[p.id]
                 stamp(a, k, ONE)
                 stamp(b, k, -ONE)
                 stamp(k, a, ONE)
                 stamp(k, b, -ONE)
-                stamp(k, size, value)
-        self.solution = LinearSolution(rows, size)
+                # An ideal inductor imposes zero voltage at DC steady state.
+                if p.kind == "dcv":
+                    stamp(k, size, value)
+        return LinearSolution(rows, size)
 
-    def voltage(self, a: int, b: int) -> Fraction:
+    def voltage(self, a: int, b: int, *, trial=False) -> Fraction:
         coefficients = {}
         for node, sign in ((a, ONE), (b, -ONE)):
             if node != self.reference:
                 _add(coefficients, self.node_index[node], sign)
-        return self.solution.evaluate(coefficients)
+        return self.solution.evaluate(coefficients, trial=trial)
 
     def current(self, branch: Branch) -> Fraction:
         p = branch.part
+        if p.kind == "cap":
+            return ZERO
         if p.kind == "res":
             return self.voltage(branch.first, branch.second) / _number(p)
+        if p.kind == "dio":
+            if p.id not in self.conducting:
+                return ZERO
+            drop = self.voltage(branch.first, branch.second) - _number(p)
+            return drop / Fraction(str(p.internal_resistance.value))
         if p.kind == "dcc":
             return -_number(p)
         return self.solution.evaluate({self.source_index[p.id]: ONE})
@@ -184,6 +235,10 @@ class DCSolver:
             pending = [node]
             while pending:
                 for branch in self.adjacency.get(pending.pop(), ()):
+                    # Capacitors are open circuits at DC steady state.
+                    # Keep them in adjacency for direct current queries only.
+                    if branch.part.kind == "cap":
+                        continue
                     branches[branch.part.id] = branch
                     for other in (branch.first, branch.second):
                         if other not in nodes:

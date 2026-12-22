@@ -1,0 +1,7 @@
+BOARD 1X3;3
+dcv H1X1;1 H1X3;1 5 :: supply
+res H1X1;2 H1X2;1 100 :: R1
+ind H1X2;2 H1X3;2 10[mH] :: L1
+flt v = vol L1
+flt i = cur L1
+out f"L1: {v} V, {i} A"

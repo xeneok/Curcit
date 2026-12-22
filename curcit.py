@@ -39,6 +39,8 @@ def main():
         h1, h2 = part.terminal1.address, part.terminal2.address
         n1, n2 = board.node_id(h1), board.node_id(h2)
         quantity = f" {part.quantity.value:g}[{part.quantity.unit}]" if part.quantity else ""
+        if part.internal_resistance is not None:
+            quantity += f" {part.internal_resistance.value:g}[Ohm]"
         print(f"{part.kind} {h1} {h2}{quantity} :: {part.label} (nodes {n1}, {n2})")
     print("\nCircuit constructed. DC measurements are evaluated when vol or cur is called.")
     return 0

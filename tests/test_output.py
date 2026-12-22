@@ -15,6 +15,23 @@ class OutputTests(unittest.TestCase):
         interpreter.execute("BOARD 1X3;3\n" + source)
         return lines, interpreter
 
+    def test_integer_and_boolean(self):
+        lines, interpreter = self.run_source(
+            'aln n = -42\nbln on = true\nbln off = false\nout f"{n:04d} {on} {off}"')
+        self.assertEqual(lines, ["-042 True False"])
+        self.assertIs(type(interpreter.variables["n"]), int)
+        self.assertIs(interpreter.variables["on"], True)
+        self.assertIs(interpreter.variables["off"], False)
+        with self.assertRaises(VariableError):
+            self.run_source("aln n = 1\nbln n = False")
+
+    def test_invalid_literals(self):
+        for source in ("int n = 1", "boolean b = true",
+                       "aln n = 1.5", "aln n = 1e2", "aln n = vol R1",
+                       "bln b = 1", "bln b = yes", "bln b = true false"):
+            with self.subTest(source=source), self.assertRaises(CurcitError):
+                self.run_source(source)
+
     def test_plain_strings(self):
         lines, _ = self.run_source(
             'out "안녕  Curcit :: {text}"\nout \'single quote\'\nout ""\nout "a\\nb\\t\\\"c\\\""')

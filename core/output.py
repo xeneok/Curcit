@@ -20,7 +20,7 @@ class Field:
 class OutputTemplate:
     parts: tuple[str | Field, ...]
 
-    def render(self, variables: dict[str, float]) -> str:
+    def render(self, variables: dict[str, float | int | bool]) -> str:
         result = []
         for part in self.parts:
             if isinstance(part, str):

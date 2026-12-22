@@ -1,5 +1,5 @@
 from .lexer import Lexer
-from .parser import Parser, OutputInstruction, FloatInstruction, MeasurementQuery
+from .parser import Parser, OutputInstruction, VariableInstruction, MeasurementQuery
 from .board import Board
 from .errors import CurcitError, VariableError
 from .solver import DCSolver
@@ -8,7 +8,7 @@ from .solver import DCSolver
 class Interpreter:
     def __init__(self, output=print):
         self.board = None
-        self.variables: dict[str, float] = {}
+        self.variables: dict[str, float | int | bool] = {}
         self.output = output
         self.has_output = False
 
@@ -26,7 +26,7 @@ class Interpreter:
             try:
                 if isinstance(instruction, OutputInstruction):
                     self.output(instruction.template.render(variables))
-                elif isinstance(instruction, FloatInstruction):
+                elif isinstance(instruction, VariableInstruction):
                     if instruction.name in variables:
                         raise VariableError(f"Duplicate variable: {instruction.name}")
                     value = instruction.value
@@ -39,7 +39,7 @@ class Interpreter:
                 else:
                     board.add_component(instruction.function, instruction.address1,
                                         instruction.address2, instruction.quantity,
-                                        instruction.name)
+                                        instruction.name, instruction.internal_resistance)
                     solver = None  # Circuit changed; discard cached solution.
             except CurcitError as error:
                 error.line = instruction.line
